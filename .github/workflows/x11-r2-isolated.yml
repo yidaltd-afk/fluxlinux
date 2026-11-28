@@ -13,13 +13,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 3
+          fetch-depth: 2
           submodules: false
-      - name: Verify R2 source and initialize native dependencies
+      - name: Verify R3 source and initialize native dependencies
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code b77bb03471a2752c25b3bd1c1956764ecc14fce2 HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
+          git diff --exit-code 0b427e71e26306a7820453a5a0128339ba5a1cbf HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
           git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
       - uses: actions/setup-java@v4
         with:
