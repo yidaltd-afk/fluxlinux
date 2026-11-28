@@ -1,0 +1,67 @@
+name: X11 R2 isolated APK
+on:
+  push:
+    branches: [experiment/x11-r2-cloud]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+          submodules: false
+      - name: Verify R2 source and initialize native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code b77bb03471a2752c25b3bd1c1956764ecc14fce2 HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
+          git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison flex patch python3 ninja-build
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;30.0.3' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Restore upstream matching bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=com.zenithblue.fluxlinux
+          dest="native/bootstrap/$id"
+          curl --fail --location --retry 3 -o "$dest/bootstrap.tar" "https://github.com/zenithblue-oss/fluxlinux/releases/download/rootfs/bootstrap_$id.tar"
+          echo "b0856e1009b8718455bfaf6cb5332e57473ab7d58200f8c28a6db89b30a30cfd  $dest/bootstrap.tar" | sha256sum -c -
+          bash scripts/verify_bootstrap.sh "$id"
+          mkdir -p "$dest/root/data/data/$id/files"
+          tar -xf "$dest/bootstrap.tar" -C "$dest/root/data/data/$id/files"
+          bash scripts/build_loader_apk.sh
+      - name: Compile alternate flavor
+        run: bash gradlew --no-daemon --stacktrace :app:assembleZenithblueDebug
+      - name: Verify and stage APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p experiment-output
+          mapfile -t apks < <(find app/build/outputs/apk/zenithblue/debug -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.zenithblue.fluxlinux'"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
+          cp "$apk" experiment-output/FluxLinux-R2-zenithblue-debug.apk
+          (cd experiment-output && sha256sum *.apk > SHA256SUMS)
+          git rev-parse HEAD > experiment-output/build-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FluxLinux-R2-isolated-debug
+          path: experiment-output/
+          if-no-files-found: error
+          retention-days: 7
