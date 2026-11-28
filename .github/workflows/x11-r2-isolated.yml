@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
           submodules: false
       - name: Verify R2 source and initialize native dependencies
         shell: bash
@@ -25,10 +25,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools'
       - name: Install build tools
         run: |
           sudo apt-get update
           sudo apt-get install -y bison flex patch python3 ninja-build
+          command -v sdkmanager
+          sdkmanager --version
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;30.0.3' 'ndk;29.0.14206865' 'cmake;3.22.1'
       - name: Restore upstream matching bootstrap
         shell: bash
