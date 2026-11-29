@@ -23,7 +23,7 @@ edit("lorie/src/main/AndroidManifest.xml",'android:taskAffinity=".LoriePreferenc
 # Keep Java/JNI namespaces, isolate only external broadcast action names.
 for p in list(Path("lorie/src").rglob("*.java"))+[Path("lorie/src/main/AndroidManifest.xml")]:
  s=p.read_text()
- t=re.sub(r'com\.termux\.x11\.(?:CmdEntryPoint\.ACTION_START|ACTION_STOP|ACTION_PREFERENCES_CHANGED|ACTION_CUSTOM|CHANGE_PREFERENCE)\b',lambda m:m.group().replace("com.termux.x11","org.geni.x11",1),s)
+ t=re.sub(r'(?<=")com\.termux\.x11\.(?:CmdEntryPoint\.ACTION_START|ACTION_STOP|ACTION_PREFERENCES_CHANGED|ACTION_CUSTOM|CHANGE_PREFERENCE)(?=")',lambda m:m.group().replace("com.termux.x11","org.geni.x11",1),s)
  if t!=s:p.write_text(t)
 # Independent companion package: no overwrite of installed Termux:X11 files.
 p=Path("shell-loader/companion-package.gradle");s=p.read_text()
