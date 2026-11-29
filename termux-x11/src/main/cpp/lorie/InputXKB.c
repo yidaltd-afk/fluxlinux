@@ -725,6 +725,15 @@ static KeyCode lorieAddKeysym(KeySym keysym, unused unsigned state) {
 	syms[0] = lower;
 	syms[1] = upper;
 
+    /* Only mirror on a pending slave switch: the first queued keyboard
+     * event will pivot the source map back onto the master. Avoid copying
+     * the entire map on ordinary warm Unicode allocations. */
+    if (master != lorieKeyboard && master->last.slave != lorieKeyboard &&
+        !XkbCopyDeviceKeymap(lorieKeyboard, master)) {
+        LogMessageVerb(X_ERROR, -1, "Unable to preserve Lorie Unicode keymap");
+        return 0;
+    }
+
     saveAddedKeysym(key, syms[0]);
 
 	changes.map.changed |= XkbKeySymsMask;
@@ -783,6 +792,16 @@ void lorieKeysymKeyboardEvent(KeySym keysym, int down) {
      * stuck down.
      */
     mieqProcessInputEvents();
+
+    /* The first event from a different slave pivots its keymap onto the
+     * master. Resolve symbols against that map before generating the event.
+     * Otherwise a mapping added to the master can be lost at the pivot. */
+    DeviceIntPtr master = GetMaster(lorieKeyboard, KEYBOARD_OR_FLOAT);
+    if (master != lorieKeyboard && master->last.slave != lorieKeyboard &&
+        !XkbCopyDeviceKeymap(master, lorieKeyboard)) {
+        LogMessageVerb(X_ERROR, -1, "Unable to prepare Lorie keyboard keymap");
+        return;
+    }
 
     state = lorieGetKeyboardState();
 
