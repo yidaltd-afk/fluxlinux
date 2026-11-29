@@ -1,0 +1,86 @@
+name: R9 standalone X11 experimental build
+on:
+  push:
+    branches: [experiment/x11-r9-termux]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@v4
+        with:
+          repository: termux/termux-x11
+          ref: e85aa491a99ee78e3569dba477e12ca4d79148e4
+          path: stock-x11
+          persist-credentials: false
+          submodules: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: platform-tools
+      - name: Prepare pinned source
+        working-directory: stock-x11
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e85aa491a99ee78e3569dba477e12ca4d79148e4
+          echo "04e3ae24378033a51681896155a80b7867430640515782548de3269392cf90b9  lorie/src/main/cpp/lorie/cmdentrypoint.cpp" | sha256sum -c -
+          echo "2e8bd0f6b372eb0cfe0ef9b9b8737f3fab16a88d5111c3718ee4329913bcc0f2  ../experiments/x11-r9/wake-close.patch" | sha256sum -c -
+          git apply --check ../experiments/x11-r9/wake-close.patch
+          git apply ../experiments/x11-r9/wake-close.patch
+          echo "df2480368a95a10e78c690324d891d56af8a3bd04b2cd09b06b96c02c7884307  lorie/src/main/cpp/lorie/cmdentrypoint.cpp" | sha256sum -c -
+          python3 ../experiments/x11-r9/prepare.py
+          git diff --check
+          git submodule update --init --recursive --depth 1 --jobs 8
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison flex patch python3 ninja-build
+          sdkmanager 'platforms;android-34' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Create ordinary independent Android debug identity
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -dname 'CN=Android Debug,O=Android,C=US' -keyalg RSA -keysize 2048 -validity 10000
+          fi
+      - name: Compile standalone app and matching companion
+        working-directory: stock-x11
+        run: bash gradlew --no-daemon --stacktrace :lorie-app:assembleStandaloneDebug :shell-loader:buildCompanionPackage
+      - name: Verify and stage independent test artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p experiment-output
+          apk=stock-x11/lorie-app/build/outputs/apk/standalone/debug/termux-x11-universal-debug.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='org.geni.x11'"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
+          mapfile -t debs < <(find stock-x11/shell-loader/build/outputs/companion -name 'geni-x11-r9-*-all.deb' -type f)
+          test "${#debs[@]}" -eq 1
+          dpkg-deb -f "${debs[0]}" Package | grep -Fx geni-x11-r9
+          dpkg-deb -c "${debs[0]}" | tee experiment-output/companion-contents.txt
+          grep -F '/bin/geni-x11' experiment-output/companion-contents.txt
+          grep -F '/libexec/geni-x11/loader.apk' experiment-output/companion-contents.txt
+          ! grep -E '/bin/termux-x11|/libexec/termux-x11/' experiment-output/companion-contents.txt
+          cp "$apk" experiment-output/geni-X11-R9-debug.apk
+          cp "${debs[0]}" experiment-output/
+          git -C stock-x11 rev-parse HEAD > experiment-output/stock-commit.txt
+          git rev-parse HEAD > experiment-output/build-commit.txt
+          (cd experiment-output && sha256sum *.apk *.deb > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geni-X11-R9-isolated-debug
+          path: experiment-output/
+          if-no-files-found: error
+          retention-days: 7
