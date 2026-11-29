@@ -614,9 +614,7 @@ private fun HostSetupPage(onBack: () -> Unit, onNext: () -> Unit) {
             },
             onDone = { ok ->
                 initializing = false
-                bootstrapDone = TerminalLauncher.isHostSetupDone(context)
-                statusText = if (bootstrapDone) "Host environment ready."
-                else "Setup failed — check device storage."
+                bootstrapDone = ok && TerminalLauncher.isHostSetupDone(context)
             }
         )
     }
@@ -699,7 +697,7 @@ private fun HostSetupPage(onBack: () -> Unit, onNext: () -> Unit) {
                         }
 
                         MethodChip(
-                            label = if (bootstrapDone) "READY" else if (initializing) "EXTRACTING" else "PENDING",
+                            label = if (bootstrapDone) "READY" else if (initializing) "INITIALIZING" else if (statusText.startsWith("Host setup failed")) "FAILED" else "PENDING",
                             color = if (bootstrapDone) Color(0xFF69F0AE) else if (initializing) FluxAccentMagenta else Color(0xFFFFA000)
                         )
                     }
@@ -740,7 +738,7 @@ private fun HostSetupPage(onBack: () -> Unit, onNext: () -> Unit) {
                         }
                     } else if (!bootstrapDone) {
                         Text(
-                            text = "Tap below to extract the core userland files and start the embedded runtime.",
+                            text = statusText.ifBlank { "Tap below to extract the FluxLinux host files and start the embedded runtime. Logs: Download/FluxLinux-R4-Logs/" },
                             fontSize = 12.5.sp,
                             color = colors.onSurface.copy(alpha = 0.7f)
                         )

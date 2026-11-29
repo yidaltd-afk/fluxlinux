@@ -140,11 +140,14 @@ object BootstrapInstaller {
                 Log.i(TAG, "preserved installed proot-distro containers across re-extract")
             }
 
+            HostInitLog.note("EXTRACT promote complete; REWRITE begin")
             val rewritten = TermuxHostPaths.applyPackageToExtractedPrefix(ctx.filesDir, ctx)
+            HostInitLog.note("REWRITE complete count=$rewritten")
             markExtracted(ctx)
             Log.i(TAG, "bootstrap extract done; rewrote $rewritten residual stock paths")
             true
         } catch (e: Exception) {
+            HostInitLog.note("EXTRACT exception", e)
             Log.e(TAG, "bootstrap extract failed", e)
             clearMarker(ctx)
             File(ctx.filesDir, TMP_DIR).deleteRecursively()

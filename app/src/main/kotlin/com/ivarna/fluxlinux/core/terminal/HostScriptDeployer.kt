@@ -194,6 +194,7 @@ object HostScriptDeployer {
                     }
                     out.setExecutable(true, false)
                 } catch (e: Exception) {
+                    HostInitLog.note("DEPLOY asset failed required=${script.required}: ${script.assetPath}", e)
                     Log.w(TAG, "Script ${script.assetPath} not found in assets", e)
                     if (script.required) ok = false
                 }
@@ -214,6 +215,7 @@ object HostScriptDeployer {
             if (ok && loaderOk) markDeployed(ctx)
             ok && loaderOk
         } catch (e: Exception) {
+            HostInitLog.note("DEPLOY exception", e)
             Log.e(TAG, "Failed to deploy scripts", e)
             false
         }
@@ -247,6 +249,7 @@ object HostScriptDeployer {
                     }
                     Log.i(TAG, "overlaid pulse-runtime $name")
                 } catch (e: Exception) {
+                    HostInitLog.note("DEPLOY pulse overlay failed: $name", e)
                     Log.w(TAG, "pulse-runtime overlay missed $name", e)
                 }
             }
@@ -299,6 +302,7 @@ object HostScriptDeployer {
             Log.i(TAG, "Deployed loader.apk: ${dest.absolutePath}")
             true
         } catch (e: Exception) {
+            HostInitLog.note("DEPLOY loader failed", e)
             Log.w(TAG, "loader.apk deploy failed (GUI helpers will warn)", e)
             false
         }

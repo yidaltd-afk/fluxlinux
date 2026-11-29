@@ -165,9 +165,27 @@ object TerminalLauncher {
         onDone: (Boolean) -> Unit = {}
     ) {
         executor.execute {
-            val ok = prepareHostBlocking(ctx, forceHostSetup, progress)
-            Log.i(TAG, "prepareHost ok=$ok")
-            mainHandler.post { onDone(ok) }
+            HostInitLog.begin(ctx)
+            var ok = false
+            try {
+                HostInitLog.note("WORKER entered")
+                ok = prepareHostBlocking(ctx, forceHostSetup) { done, total, phase ->
+                    HostInitLog.progress(done, total, phase)
+                    mainHandler.post { progress(done, total, phase) }
+                }
+            } catch (e: Exception) {
+                HostInitLog.note("UNCAUGHT host preparation error", e)
+                Log.e(TAG, "prepareHost failed", e)
+            } finally {
+                HostInitLog.note("END ready=$ok")
+                val location = HostInitLog.location()
+                HostInitLog.end()
+                Log.i(TAG, "prepareHost ok=$ok")
+                mainHandler.post {
+                    progress(0, 0, (if (ok) "Ready" else "Host setup failed") + " — " + location)
+                    onDone(ok)
+                }
+            }
         }
     }
 
@@ -186,14 +204,21 @@ object TerminalLauncher {
             return HostScriptDeployer.deployScripts(ctx)
         }
         // Corrupt/partial tree (no valid marker) → clean re-extract (containers preserved).
+        HostInitLog.note("EXTRACT begin")
         if (!BootstrapInstaller.ensureExtracted(ctx, onProgress = progress)) {
+            HostInitLog.note("EXTRACT failed")
             return false
         }
+        HostInitLog.note("EXTRACT complete; DEPLOY begin")
+        progress(0, 0, "Deploying host scripts")
         if (!HostScriptDeployer.deployScripts(ctx)) {
+            HostInitLog.note("DEPLOY failed")
             return false
         }
         if (!forceHostSetup && isHostSetupDone(ctx)) return true
 
+        HostInitLog.note("DEPLOY complete; VALIDATE begin")
+        progress(0, 0, "Validating host dependencies")
         val marker = TermuxHostPaths.setupTermuxMarker(ctx)
         try {
             val (exit, out) = ShellCommandRunner.runCaptureExit(
@@ -202,13 +227,16 @@ object TerminalLauncher {
                     ctx,
                     TermuxHostPaths.hostScript(ctx, "setup_termux.sh").absolutePath,
                     forceHostSetup = true
-                ).first
+                ).first,
+                onLine = { line -> HostInitLog.note("SETUP " + line) }
             )
+            HostInitLog.note("VALIDATE exit=$exit")
             Log.i(TAG, "setup_termux exit=$exit\n$out")
             if (exit == 0) return true
             marker.delete()
             Log.w(TAG, "setup_termux failed — host NOT ready (no destructive recovery)")
         } catch (e: Exception) {
+            HostInitLog.note("VALIDATE exception", e)
             Log.w(TAG, "setup_termux run failed", e)
             marker.delete()
         }

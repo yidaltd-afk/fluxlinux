@@ -1,4 +1,4 @@
-name: X11 R4 isolated APK
+name: X11 R4 diagnostic APK
 on:
   push:
     branches: [experiment/x11-r2-cloud]
@@ -13,13 +13,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
           submodules: false
       - name: Verify R4 source and initialize native dependencies
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code 6e2df96bdeebce658e794625e5193fa1fca5614d HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
+          git diff --exit-code 6e2df96bdeebce658e794625e5193fa1fca5614d HEAD -- termux-x11
+          git diff --exit-code 2bf7c9c696cd4482ab061c64180381a5b598290e HEAD -- . ":(exclude)app/src/main/kotlin/com/ivarna/fluxlinux/core/terminal/HostInitLog.kt" ":(exclude)app/src/main/kotlin/com/ivarna/fluxlinux/core/terminal/TerminalLauncher.kt" ":(exclude)app/src/main/kotlin/com/ivarna/fluxlinux/core/terminal/BootstrapInstaller.kt" ":(exclude)app/src/main/kotlin/com/ivarna/fluxlinux/core/terminal/HostScriptDeployer.kt" ":(exclude)app/src/main/kotlin/com/ivarna/fluxlinux/ui/onboarding/OnboardingFlowScreen.kt" ":(exclude)app/src/main/AndroidManifest.xml" ":(exclude).github/workflows/x11-r2-isolated.yml"
           git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
       - uses: actions/setup-java@v4
         with:
@@ -62,7 +63,7 @@ jobs:
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.zenithblue.fluxlinux'"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
-          cp "$apk" experiment-output/FluxLinux-R4-zenithblue-debug.apk
+          cp "$apk" experiment-output/FluxLinux-R4-log-zenithblue-debug.apk
           (cd experiment-output && sha256sum *.apk > SHA256SUMS)
           git rev-parse HEAD > experiment-output/build-commit.txt
       - uses: actions/upload-artifact@v4
