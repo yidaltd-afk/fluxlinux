@@ -1,0 +1,81 @@
+name: X11 R6 ivarna release compile only
+on:
+  push:
+    branches: [experiment/x11-r6-ivarna-review]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          submodules: false
+      - name: Verify clean PR-based R6 source and initialize native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code 6e2df96bdeebce658e794625e5193fa1fca5614d HEAD -- . ":(exclude)termux-x11/src/main/cpp/lorie/InputXKB.c" ":(exclude)termux-x11/src/main/cpp/lorie/cmdentrypoint.cpp" ":(exclude).github/workflows/x11-r6-ivarna-review.yml"
+          echo "3f1e265b82bfb091ea8ae2fdab01574132e843b6d158905a2b9fa430ffb46f39  termux-x11/src/main/cpp/lorie/InputXKB.c" | sha256sum -c -
+          echo "914e16e987a7c03637620697f25420a7e208d6aa1d32bb9586160674a7914584  termux-x11/src/main/cpp/lorie/activity.cpp" | sha256sum -c -
+          echo "073bbf5e39b7cf9a964ee32292e26f3589cb638f838466d586d530f13ff58200  termux-x11/src/main/cpp/lorie/cmdentrypoint.cpp" | sha256sum -c -
+          echo "b1be133d3fbc38aa861f1a72bcf819d6382c24e5be9e86cb6cf951b5c44d9992  termux-x11/src/main/java/com/termux/x11/MainActivity.java" | sha256sum -c -
+          git diff --check 6e2df96bdeebce658e794625e5193fa1fca5614d HEAD
+          git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          packages: 'platform-tools'
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bison flex patch python3 ninja-build
+          command -v sdkmanager
+          sdkmanager --version
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'build-tools;30.0.3' 'ndk;29.0.14206865' 'cmake;3.22.1'
+      - name: Restore upstream matching bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          id=com.ivarna.fluxlinux
+          dest="native/bootstrap/$id"
+          curl --fail --location --retry 3 -o "$dest/bootstrap.tar" "https://github.com/zenithblue-oss/fluxlinux/releases/download/rootfs/bootstrap_$id.tar"
+          echo "5b16c6597d38380c0cab9471d3cf69a0c7a23d9a4191125bd9dd6ddc77277f5c  $dest/bootstrap.tar" | sha256sum -c -
+          bash scripts/verify_bootstrap.sh "$id"
+          mkdir -p "$dest/root/data/data/$id/files"
+          tar -xf "$dest/bootstrap.tar" -C "$dest/root/data/data/$id/files"
+          bash scripts/build_loader_apk.sh
+      - name: Compile ivarna unsigned release (not installable)
+        run: bash gradlew --no-daemon --stacktrace :app:assembleIvarnaRelease
+      - name: Verify and stage APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p review-output
+          mapfile -t apks < <(find app/build/outputs/apk/ivarna/release -name '*.apk' -type f)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.ivarna.fluxlinux'"
+          if "$tools/apksigner" verify "$apk"; then echo "Unexpected signed APK; refusing artifact"; exit 1; fi
+          test ! -f keystore.properties
+          test ! -f app/keystore.properties
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
+          cp "$apk" review-output/FluxLinux-R6-ivarna-UNSIGNED.apk
+          (cd review-output && sha256sum *.apk > SHA256SUMS)
+          git rev-parse HEAD > review-output/build-commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FluxLinux-R6-ivarna-UNSIGNED-review
+          path: review-output/
+          if-no-files-found: error
+          retention-days: 7
