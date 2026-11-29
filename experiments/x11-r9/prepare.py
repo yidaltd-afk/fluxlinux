@@ -10,6 +10,9 @@ assert s.count('applicationId "com.termux.x11"')==1
 s=s.replace('applicationId "com.termux.x11"','applicationId "org.geni.x11"')
 s,n=re.subn(r'(?ms)^    signingConfigs\.debug \{\n.*?^    \}\n','',s)
 assert n==1
+# Use the same fresh independent debug keystore that the workflow creates.
+assert s.count("android {\n")==1
+s=s.replace("android {\n", "android {\n    signingConfigs.debug.storeFile = file(System.getProperty(\"user.home\") + \"/.android/debug.keystore\")\n", 1)
 p.write_text(s)
 edit("shell-loader/build.gradle",'ext.targetApplicationId = "com.termux.x11"','ext.targetApplicationId = "org.geni.x11"')
 edit("lorie/src/main/res/values/strings.xml",'<!ENTITY TERMUX_X11_APP_NAME "Termux:X11">','<!ENTITY TERMUX_X11_APP_NAME "geni X11 R9">')
