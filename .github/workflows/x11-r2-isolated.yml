@@ -1,7 +1,7 @@
-name: X11 R5 cold Unicode isolated APK
+name: X11 R6 TCP close isolated APK
 on:
   push:
-    branches: [experiment/x11-r5-cold-unicode]
+    branches: [experiment/x11-r6-tcp-close]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,13 +15,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           submodules: false
-      - name: Verify R4 source and initialize native dependencies
+      - name: Verify R5 source and initialize native dependencies
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code d69288a13038ca9fa5542e2b4a3751c45b8dff08 HEAD -- . ":(exclude)termux-x11/src/main/cpp/lorie/InputXKB.c" ":(exclude).github/workflows/x11-r2-isolated.yml"
+          git diff --exit-code a401c0708a129c11a96b3f87a2b4a8c4be806561 HEAD -- . ":(exclude)termux-x11/src/main/cpp/lorie/cmdentrypoint.cpp" ":(exclude).github/workflows/x11-r2-isolated.yml"
+          echo "073bbf5e39b7cf9a964ee32292e26f3589cb638f838466d586d530f13ff58200  termux-x11/src/main/cpp/lorie/cmdentrypoint.cpp" | sha256sum -c -
           echo "3f1e265b82bfb091ea8ae2fdab01574132e843b6d158905a2b9fa430ffb46f39  termux-x11/src/main/cpp/lorie/InputXKB.c" | sha256sum -c -
-          git diff --check d69288a13038ca9fa5542e2b4a3751c45b8dff08 HEAD
+          git diff --check a401c0708a129c11a96b3f87a2b4a8c4be806561 HEAD
           git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
       - uses: actions/setup-java@v4
         with:
@@ -64,12 +65,12 @@ jobs:
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.zenithblue.fluxlinux'"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
-          cp "$apk" experiment-output/FluxLinux-R5-cold-unicode-zenithblue-debug.apk
+          cp "$apk" experiment-output/FluxLinux-R6-tcp-close-zenithblue-debug.apk
           (cd experiment-output && sha256sum *.apk > SHA256SUMS)
           git rev-parse HEAD > experiment-output/build-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: FluxLinux-R5-isolated-debug
+          name: FluxLinux-R6-isolated-debug
           path: experiment-output/
           if-no-files-found: error
           retention-days: 7

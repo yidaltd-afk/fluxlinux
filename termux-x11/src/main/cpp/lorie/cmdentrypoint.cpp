@@ -549,6 +549,63 @@ Java_com_termux_x11_CmdEntryPoint_connected(__unused JNIEnv *env, __unused jclas
     return conn_fd != -1;
 }
 
+// This one-way request is complete only after the sender's FIN. Keep the
+// original absolute deadline; never let an incomplete or idle peer hold
+// the listener. Abort only this accepted wake-up socket if EOF is absent.
+static int readConnectionRequest(int client, int64_t (*monotonicNs)()) {
+    char request[sizeof(MAGIC) + 1];
+    size_t received = 0;
+    bool peerClosed = false;
+    bool clockFailed = false;
+    const int64_t start = monotonicNs();
+    if (start < 0) {
+        clockFailed = true;
+    } else {
+        const int64_t deadline = start + 100000000LL;
+        while (received < sizeof(request)) {
+            const int64_t now = monotonicNs();
+            if (now < 0) {
+                clockFailed = true;
+                break;
+            }
+            const int64_t remaining = deadline - now;
+            if (remaining <= 0)
+                break;
+            pollfd pfd = {client, POLLIN, 0};
+            const int ready = poll(&pfd, 1,
+                static_cast<int>((remaining + 999999LL) / 1000000LL));
+            if (ready < 0 && errno == EINTR)
+                continue;
+            if (ready <= 0 || !(pfd.revents & (POLLIN | POLLHUP | POLLERR)))
+                break;
+            const ssize_t n = recv(client, request + received,
+                sizeof(request) - received, MSG_DONTWAIT);
+            if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
+                continue;
+            if (n == 0) {
+                peerClosed = true;
+                break;
+            }
+            if (n < 0)
+                break;
+            received += static_cast<size_t>(n);
+        }
+    }
+
+    const bool valid = peerClosed && received == sizeof(MAGIC) &&
+                       !memcmp(request, MAGIC, sizeof(MAGIC));
+    if (!peerClosed) {
+        // No reply is part of this protocol. Reject a peer that did not
+        // finish the frame with FIN, without creating a server-side FIN
+        // handshake on this disposable connection. Never apply to X11 data.
+        struct linger reject = {1, 0};
+        if (setsockopt(client, SOL_SOCKET, SO_LINGER, &reject, sizeof(reject)) < 0)
+            log(ERROR, "Wake-up socket abortive close setup failed: %s", strerror(errno));
+    }
+    close(client);
+    return clockFailed ? -1 : (valid ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_termux_x11_CmdEntryPoint_listenForConnections(JNIEnv *env, jobject thiz) {
     int server_fd, client;
@@ -605,47 +662,13 @@ Java_com_termux_x11_CmdEntryPoint_listenForConnections(JNIEnv *env, jobject thiz
         }
 
         transientErrors = 0;
-        // The client writes sizeof(MAGIC), including the terminating NUL.
-        // A prefix is not a valid request. Use one absolute deadline so
-        // fragmented or silent peers cannot block the listener indefinitely.
-        char request[sizeof(MAGIC)];
-        size_t received = 0;
-        const int64_t start = monotonicNs();
-        if (start < 0) {
+        const int request = readConnectionRequest(client, monotonicNs);
+        if (request < 0) {
             log(ERROR, "Monotonic clock failed; listener stopped");
-            close(client);
             close(server_fd);
             return;
         }
-        const int64_t deadline = start + 100000000LL;
-        while (received < sizeof(request)) {
-            const int64_t now = monotonicNs();
-            if (now < 0) {
-                log(ERROR, "Monotonic clock failed; listener stopped");
-                close(client);
-                close(server_fd);
-                return;
-            }
-            const int64_t remaining = deadline - now;
-            if (remaining <= 0)
-                break;
-            pollfd pfd = {client, POLLIN, 0};
-            const int ready = poll(&pfd, 1,
-                static_cast<int>((remaining + 999999LL) / 1000000LL));
-            if (ready < 0 && errno == EINTR)
-                continue;
-            if (ready <= 0 || !(pfd.revents & POLLIN))
-                break;
-            const ssize_t n = recv(client, request + received,
-                sizeof(request) - received, MSG_DONTWAIT);
-            if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK))
-                continue;
-            if (n <= 0)
-                break;
-            received += static_cast<size_t>(n);
-        }
-        close(client);
-        if (received != sizeof(request) || memcmp(request, MAGIC, sizeof(request)))
+        if (!request)
             continue;
 
         const int64_t now = monotonicNs();
