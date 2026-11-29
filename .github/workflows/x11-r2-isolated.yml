@@ -1,4 +1,4 @@
-name: X11 R2 isolated APK
+name: X11 R4 isolated APK
 on:
   push:
     branches: [experiment/x11-r2-cloud]
@@ -15,11 +15,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
           submodules: false
-      - name: Verify R3 source and initialize native dependencies
+      - name: Verify R4 source and initialize native dependencies
         shell: bash
         run: |
           set -euo pipefail
-          git diff --exit-code 0b427e71e26306a7820453a5a0128339ba5a1cbf HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
+          git diff --exit-code 6e2df96bdeebce658e794625e5193fa1fca5614d HEAD -- . ":(exclude).github/workflows/x11-r2-isolated.yml"
           git submodule update --init --recursive --depth 1 -- termux-x11/src/main/cpp/
       - uses: actions/setup-java@v4
         with:
@@ -62,12 +62,12 @@ jobs:
           "$tools/aapt" dump badging "$apk" | grep -F "package: name='com.zenithblue.fluxlinux'"
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           unzip -l "$apk" | grep 'lib/arm64-v8a/libXlorie.so'
-          cp "$apk" experiment-output/FluxLinux-R2-zenithblue-debug.apk
+          cp "$apk" experiment-output/FluxLinux-R4-zenithblue-debug.apk
           (cd experiment-output && sha256sum *.apk > SHA256SUMS)
           git rev-parse HEAD > experiment-output/build-commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: FluxLinux-R2-isolated-debug
+          name: FluxLinux-R4-isolated-debug
           path: experiment-output/
           if-no-files-found: error
           retention-days: 7
